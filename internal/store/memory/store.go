@@ -537,7 +537,9 @@ func (s *MemoryStore) UpdateSession(ctx context.Context, rec *store.SessionRecor
 	defer s.mu.Unlock()
 	key := recordKey(rec)
 	cur, ok := s.sessions[key]
-	if !ok {
+	// A session created again under the same ID restarts at Version 1, so
+	// only its create time tells it from the session rec was read from.
+	if !ok || !proto.Equal(cur.rec.Session.GetCreateTime(), rec.Session.GetCreateTime()) {
 		return store.ErrNotFound
 	}
 	if cur.rec.Version != rec.Version {

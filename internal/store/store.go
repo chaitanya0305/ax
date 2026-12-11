@@ -89,7 +89,10 @@ type Store interface {
 	// unchanged when nil). On success it increments rec.Version, updates
 	// rec.LastSeq, and sets each appended event's Seq. It returns ErrNotFound
 	// if the session does not exist, or ErrConflict if it changed since it was
-	// read.
+	// read. A session that was deleted and created again under the same ID
+	// since rec was read is another session, told apart by
+	// Session.create_time: UpdateSession returns ErrNotFound for it, even
+	// though its Version restarted at 1 and may equal rec.Version.
 	UpdateSession(ctx context.Context, rec *SessionRecord, events []*v1alpha1.Event, state []byte) error
 	// ListSessionEvents returns the session's events with seq greater than
 	// sinceSeq, oldest first, or nil if none match.

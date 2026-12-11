@@ -21,10 +21,12 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/ax/internal/store"
 	"github.com/google/ax/pkg/apis/v1alpha1"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // TestSessions checks the session methods of s, which must hold no sessions.
@@ -155,5 +157,43 @@ func TestSessions(t *testing.T, s store.Store) {
 	}
 	if _, err := s.GetSession(ctx, "other", "s1"); err != nil {
 		t.Errorf("GetSession of other/s1 after deleting default/s1: %v", err)
+	}
+
+	// A session deleted and created again under the same ID starts over at
+	// version 1. A record read from the deleted session must not update it.
+	old := &store.SessionRecord{Session: &v1alpha1.Session{
+		Id: "s3", Atespace: "default", CreateTime: timestamppb.New(time.Unix(1000, 1)),
+	}}
+	if err := s.CreateSession(ctx, old, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteSession(ctx, "default", "s3"); err != nil {
+		t.Fatal(err)
+	}
+	recreated := &store.SessionRecord{Session: &v1alpha1.Session{
+		Id: "s3", Atespace: "default", CreateTime: timestamppb.New(time.Unix(1000, 2)),
+	}}
+	if err := s.CreateSession(ctx, recreated, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if old.Version != recreated.Version {
+		t.Fatalf("versions of the deleted and the recreated session = %d, %d; want equal", old.Version, recreated.Version)
+	}
+	oldEv := []*v1alpha1.Event{{Type: &v1alpha1.Event_Output{Output: &v1alpha1.OutputEvent{Text: "Old."}}}}
+	if err := s.UpdateSession(ctx, old, oldEv, []byte("old")); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("UpdateSession of a deleted, recreated session: error = %v, want ErrNotFound", err)
+	}
+	if evs, err := s.ListSessionEvents(ctx, "default", "s3", 0); err != nil || len(evs) != 0 {
+		t.Errorf("recreated session's events = %v, %v; want empty", evs, err)
+	}
+	if st, err := s.GetSessionState(ctx, "default", "s3"); err != nil || st != nil {
+		t.Errorf("recreated session's state = %q, %v; want nil", st, err)
+	}
+	cur, err := s.GetSession(ctx, "default", "s3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateSession(ctx, cur, oldEv, nil); err != nil {
+		t.Errorf("UpdateSession of the recreated session: %v", err)
 	}
 }

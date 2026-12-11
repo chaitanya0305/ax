@@ -674,3 +674,44 @@ func TestDeleteSession(t *testing.T) {
 		t.Errorf("delete without id: error = %v, want InvalidArgument", err)
 	}
 }
+
+// A turn that is still waiting for Gemini when its session is deleted and
+// created again under the same ID must not land in the new session.
+func TestSend_SessionRecreatedDuringTurn(t *testing.T) {
+	ctx := context.Background()
+	s, g := newTestServer(t, reply(http.StatusOK, twoStepReply))
+	g.block = make(chan struct{})
+	id := newSession(t, s)
+
+	sent := make(chan error, 1)
+	go func() {
+		_, err := s.Send(ctx, send(id, "My password is hunter2."))
+		sent <- err
+	}()
+	for len(g.requests()) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := s.DeleteSession(ctx, &v1alpha1.DeleteSessionRequest{SessionId: id}); err != nil {
+		t.Fatal(err)
+	}
+	// CreateTime has nanosecond precision, but make sure the clock moved.
+	time.Sleep(time.Millisecond)
+	if _, err := s.CreateSession(ctx, &v1alpha1.CreateSessionRequest{SessionId: id}); err != nil {
+		t.Fatal(err)
+	}
+	close(g.block)
+
+	if err := <-sent; status.Code(err) != codes.NotFound {
+		t.Errorf("Send to a session deleted during the turn: error = %v, want NotFound", err)
+	}
+	if events := getRecord(t, s, id).Events; len(events) != 0 {
+		t.Errorf("recreated session has the old turn's events: %q", describe(events))
+	}
+	state, err := s.sessions.GetSessionState(ctx, "default", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state) != 0 {
+		t.Errorf("recreated session has the old turn's history: %s", state)
+	}
+}

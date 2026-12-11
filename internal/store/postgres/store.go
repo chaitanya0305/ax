@@ -571,17 +571,28 @@ func (s *Store) UpdateSession(ctx context.Context, rec *store.SessionRecord, eve
 	}
 	atespace := defaultAtespace(rec.Session.GetAtespace())
 	id := rec.Session.GetId()
+	// A session created again under the same ID restarts at version 1, so
+	// only its create time tells it from the session rec was read from. It is
+	// compared as stored: the protojson of the timestamp, or NULL when unset.
+	var createTime []byte
+	if ct := rec.Session.GetCreateTime(); ct != nil {
+		if createTime, err = protojson.Marshal(ct); err != nil {
+			return fmt.Errorf("marshaling session create time: %w", err)
+		}
+	}
 	var newLastSeq int64
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
 			UPDATE sessions
 			SET data = $1, state = COALESCE($2::bytea, state), version = version + 1, last_seq = last_seq + $3, saved_at = clock_timestamp()
-			WHERE atespace = $4 AND id = $5 AND version = $6
+			WHERE atespace = $4 AND id = $5 AND version = $6 AND data->'createTime' IS NOT DISTINCT FROM $7::jsonb
 			RETURNING last_seq`,
-			string(data), state, len(events), atespace, id, rec.Version).Scan(&newLastSeq)
+			string(data), state, len(events), atespace, id, rec.Version, nullableJSON(createTime)).Scan(&newLastSeq)
 		if errors.Is(err, pgx.ErrNoRows) {
 			var exists bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sessions WHERE atespace = $1 AND id = $2)`, atespace, id).Scan(&exists); err != nil {
+			if err := tx.QueryRow(ctx, `
+				SELECT EXISTS (SELECT 1 FROM sessions WHERE atespace = $1 AND id = $2 AND data->'createTime' IS NOT DISTINCT FROM $3::jsonb)`,
+				atespace, id, nullableJSON(createTime)).Scan(&exists); err != nil {
 				return fmt.Errorf("updating session: %w", err)
 			}
 			if !exists {
@@ -605,6 +616,15 @@ func (s *Store) UpdateSession(ctx context.Context, rec *store.SessionRecord, eve
 		ev.Seq = baseSeq + int64(i) + 1
 	}
 	return nil
+}
+
+// nullableJSON returns b as a JSON query argument, or nil (SQL NULL) when b
+// is empty.
+func nullableJSON(b []byte) any {
+	if len(b) == 0 {
+		return nil
+	}
+	return string(b)
 }
 
 // ListSessionEvents implements store.Store.
