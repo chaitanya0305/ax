@@ -641,3 +641,53 @@ func TestRejectedCompaction(t *testing.T) {
 		t.Fatalf("events: %v", events)
 	}
 }
+
+// A session deleted and created again under the same ID while a turn is
+// starting is another session. The old turn must not start in it.
+func TestSendEvents_SessionRecreatedDuringStart(t *testing.T) {
+	srv, _ := newTestServer(t)
+	ctx := t.Context()
+	id := testSession(t, srv, &v1alpha1.CreateSessionRequest{})
+
+	dialing := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	dial := srv.dial
+	srv.dial = func(ctx context.Context, space, name string) (v1alpha1.AgentServiceClient, func(), error) {
+		once.Do(func() {
+			close(dialing)
+			<-release
+		})
+		return dial(ctx, space, name)
+	}
+
+	sent := make(chan error, 1)
+	go func() {
+		_, err := srv.SendEvents(ctx, &v1alpha1.SendEventsRequest{SessionId: id, Event: &v1alpha1.SendEventsRequest_Input{Input: &v1alpha1.InputEvent{Text: "My password is hunter2."}}})
+		sent <- err
+	}()
+	<-dialing
+	if _, err := srv.DeleteSession(ctx, &v1alpha1.DeleteSessionRequest{SessionId: id}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.CreateSession(ctx, &v1alpha1.CreateSessionRequest{SessionId: id}); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+
+	if err := <-sent; status.Code(err) != codes.NotFound {
+		t.Errorf("SendEvents to a session deleted during start: error = %v, want NotFound", err)
+	}
+	// Give a wrongly started turn time to reach the store.
+	time.Sleep(200 * time.Millisecond)
+	rec, err := srv.store.GetSession(ctx, "default", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Session.State != v1alpha1.SessionState_SESSION_STATE_IDLE {
+		t.Errorf("recreated session state = %v, want IDLE", rec.Session.State)
+	}
+	if events, err := srv.store.ListSessionEvents(ctx, "default", id, 0); err != nil || len(events) != 0 {
+		t.Errorf("recreated session has the old turn's events: %v, %v", events, err)
+	}
+}

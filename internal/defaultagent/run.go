@@ -120,6 +120,9 @@ func (s *UniharnessServer) run(ctx context.Context, space, id string, compact bo
 	rec.Session.State = v1alpha1.SessionState_SESSION_STATE_RUNNING
 	rec.Session.UpdateTime = timestamppb.Now()
 	if err = s.store.UpdateSession(ctx, rec, nil, data); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, status.Errorf(codes.NotFound, "session %q was deleted", id)
+		}
 		return nil, err
 	}
 	s.notifySubscribers(space, id)
