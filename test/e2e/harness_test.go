@@ -64,6 +64,7 @@ type suiteEnv struct {
 	AXServerURL       string
 
 	AXClient        v1alpha1.AXClient
+	AgentClient     v1alpha1.AgentServiceClient
 	SubstrateClient *substrate.Client
 
 	// axHome isolates ax CLI state (tunnels, config) from the user's ~/.ax.
@@ -220,6 +221,7 @@ func (s *suiteEnv) connectAXServer() error {
 	}
 	s.closers = append(s.closers, func() { _ = conn.Close() })
 	s.AXClient = v1alpha1.NewAXClient(conn)
+	s.AgentClient = v1alpha1.NewAgentServiceClient(conn)
 	return nil
 }
 
@@ -409,10 +411,10 @@ func writeManifest(t *testing.T, manifest string) string {
 	return f
 }
 
-// apply runs `ax apply -f` on manifest and returns the CLI output.
-func (s *suiteEnv) apply(t *testing.T, atespace, manifest string) string {
+// create runs `ax create -f` on manifest and returns the CLI output.
+func (s *suiteEnv) create(t *testing.T, atespace, manifest string) string {
 	t.Helper()
-	return s.mustRunAX(t, atespace, "apply", "-f", writeManifest(t, manifest))
+	return s.mustRunAX(t, atespace, "create", "-f", writeManifest(t, manifest))
 }
 
 // deleteOnCleanup registers a best-effort `ax delete <kind> <name>` to run

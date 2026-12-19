@@ -32,7 +32,7 @@ import (
 	"github.com/google/ax/internal/tunnel"
 	"github.com/google/ax/internal/version"
 	"github.com/google/ax/pkg/apis/v1alpha1"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // DefaultServerImage returns the ax-server container image used when
@@ -76,11 +76,56 @@ type InstallOptions struct {
 	// RunnerVolumeImage is the runner volume image; see
 	// DefaultRunnerVolumeImage.
 	RunnerVolumeImage string
-	RolloutTimeout    time.Duration
-	Runner            executil.Runner
-	ToolURLs          executil.ToolURLs
-	HTTPClient        *http.Client
-	Out               io.Writer
+	// UniharnessImage is the optional uniharness image (Dockerfile.uniharness).
+	UniharnessImage string
+	RolloutTimeout  time.Duration
+	Runner          executil.Runner
+	ToolURLs        executil.ToolURLs
+	HTTPClient      *http.Client
+	Out             io.Writer
+}
+
+// PostgresOptions configures StartPostgres.
+type PostgresOptions struct {
+	KubeContext string
+	Namespace   string
+	Runner      executil.Runner
+	ToolURLs    executil.ToolURLs
+	Out         io.Writer
+}
+
+// StartPostgres ensures the target namespace and ax-postgres Secret exist and
+// applies the ax-postgres manifest without waiting for the StatefulSet rollout.
+// Callers such as `ax local start` can invoke it before bootstrapping Agent
+// Substrate so PVC provisioning, image pull, and database initialization
+// overlap with Substrate startup.
+func StartPostgres(ctx context.Context, opts PostgresOptions) error {
+	r := opts.Runner
+	if r == nil {
+		r = executil.OSRunner{}
+	}
+	out := opts.Out
+	if out == nil {
+		out = io.Discard
+	}
+	ns := opts.Namespace
+	if ns == "" {
+		ns = v1alpha1.DefaultSystemNamespace
+	}
+	if err := deploy.ValidateNamespace(ns); err != nil {
+		return err
+	}
+
+	kubectlBin, err := executil.EnsureKubectl(ctx, r, opts.ToolURLs, out)
+	if err != nil {
+		return err
+	}
+	k := &kubectlClient{runner: r, kubectl: kubectlBin, context: opts.KubeContext, out: out}
+	if err := ensureLabeledNamespace(ctx, k, ns); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "==> Starting ax-postgres in namespace %q...\n", ns)
+	return applyPostgres(ctx, k, ns)
 }
 
 // UninstallOptions configures `ax uninstall`.
@@ -123,6 +168,13 @@ func Install(ctx context.Context, opts InstallOptions) error {
 	if err != nil {
 		return err
 	}
+	var uniharnessImg string
+	if raw := firstNonEmpty(opts.UniharnessImage, os.Getenv("AX_UNIHARNESS_IMAGE")); raw != "" {
+		uniharnessImg, err = EnsureDigestPinned(ctx, raw, opts.HTTPClient)
+		if err != nil {
+			return err
+		}
+	}
 
 	kubectlBin, err := executil.EnsureKubectl(ctx, r, opts.ToolURLs, out)
 	if err != nil {
@@ -135,19 +187,9 @@ func Install(ctx context.Context, opts InstallOptions) error {
 		return err
 	}
 
-	// Ensure ax-postgres Secret exists once (never overwrite on upgrades, and
-	// intentionally omit ax.io/credential="true" so egress injection refuses it).
-	if err := ensurePostgresSecret(ctx, k, ns); err != nil {
-		return err
-	}
-
-	pgManifest, err := deploy.RenderPostgres(ns)
-	if err != nil {
-		return err
-	}
 	fmt.Fprintf(out, "==> Deploying ax-postgres in namespace %q...\n", ns)
-	if _, err := k.run(ctx, bytes.NewReader(pgManifest), "apply", "-f", "-"); err != nil {
-		return fmt.Errorf("applying ax-postgres: %w", err)
+	if err := applyPostgres(ctx, k, ns); err != nil {
+		return err
 	}
 	if err := k.rolloutStatus(ctx, ns, "statefulset/ax-postgres", timeout); err != nil {
 		return err
@@ -157,12 +199,16 @@ func Install(ctx context.Context, opts InstallOptions) error {
 		Namespace:         ns,
 		ServerImage:       srvImg,
 		RunnerVolumeImage: runnerImg,
+		UniharnessImage:   uniharnessImg,
 	})
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "==> Deploying ax-server (%s)...\n", srvImg)
 	fmt.Fprintf(out, "    runner volume image: %s\n", runnerImg)
+	if uniharnessImg != "" {
+		fmt.Fprintf(out, "    uniharness image: %s\n", uniharnessImg)
+	}
 	if _, err := k.run(ctx, bytes.NewReader(srvManifest), "apply", "-f", "-"); err != nil {
 		return fmt.Errorf("applying ax-server: %w", err)
 	}
@@ -339,6 +385,23 @@ func (k *kubectlClient) rolloutStatus(ctx context.Context, namespace, target str
 		Timeout:     timeout,
 		Out:         k.out,
 	})
+}
+
+func applyPostgres(ctx context.Context, k *kubectlClient, ns string) error {
+	// Ensure ax-postgres Secret exists once (never overwrite on upgrades, and
+	// intentionally omit ax.io/credential="true" so egress injection refuses it).
+	if err := ensurePostgresSecret(ctx, k, ns); err != nil {
+		return err
+	}
+
+	pgManifest, err := deploy.RenderPostgres(ns)
+	if err != nil {
+		return err
+	}
+	if _, err := k.run(ctx, bytes.NewReader(pgManifest), "apply", "-f", "-"); err != nil {
+		return fmt.Errorf("applying ax-postgres: %w", err)
+	}
+	return nil
 }
 
 func ensurePostgresSecret(ctx context.Context, k *kubectlClient, namespace string) error {

@@ -12,18 +12,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-FROM python:3.12-slim
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    git \
-    curl \
-    ca-certificates \
-    openssh-client \
-    procps \
-    bash \
-    && rm -rf /var/lib/apt/lists/*
-
-ARG TARGETARCH
-COPY bin/linux_${TARGETARCH:-amd64}/ax-runner /usr/local/bin/ax-runner
-
-ENTRYPOINT ["/usr/local/bin/ax-runner"]
+apiVersion: ax.io/v1alpha1
+kind: Gateway
+metadata:
+  name: gemini
+  atespace: default
+spec:
+  egress:
+    # The Gemini API. The sandbox sends a placeholder key, and the Gateway
+    # replaces the header with the real key from the Secret gemini-api.
+    - https:
+        hostnames: ["generativelanguage.googleapis.com"]
+        effects:
+          replaceHeaders:
+            - header: x-goog-api-key
+              # ate-secret://k8s.io/default/<namespace>/<secret>/<key>
+              credentialUri: "ate-secret://k8s.io/default/default/gemini-api/api-key"

@@ -15,7 +15,8 @@ client/                 Public Go client (alpha)
 pkg/apis/v1alpha1       API: *.proto (source) -> *.pb.go (generated), types.go (YAML codec)
 internal/apivalidation  Server-side manifest admission
 internal/controller     Task and workspace lifecycle on Substrate
-internal/defaultagent   Built-in agent: serves AgentService on the Gemini Interactions API
+internal/defaultagent   Built-in AgentService manager: runs uniharness in per-session Tasks
+internal/uniharness     Imported uniharness (agy/claude/codex CLI harnesses, sessions)
 internal/server         gRPC handlers
 internal/store          memory + postgres backends
 internal/substrate      The only client of the Substrate Control API
@@ -51,8 +52,10 @@ Opt-in tiers (`docs/development.md`, `test/e2e/README.md`):
 - **New API fields** go in the kind's `.proto` (shared messages in
   `common.proto`), get mapped in `types.go`, get validated with `+k8s:` tags or
   in `internal/apivalidation`, and get documented in `docs/manifests.md`.
-- **Postgres schema.** `schema.sql` and `schema.go` in `internal/store/postgres`
-  change together.
+- **Postgres schema.** Change it with a new `NNNNNN_name.sql` file in
+  `internal/store/postgres/migrations`. Never edit a merged migration or
+  `legacy_schema.sql`. The previous release must keep working on the new
+  schema: read `docs/schema-migrations.md` first.
 - **Substrate.** Only `internal/substrate/client.go` constructs a Control API
   client; add new calls there. Unit tests use the in-process fakes
   (`mockControlServer` in `internal/controller/task_test.go`,

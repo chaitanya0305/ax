@@ -58,11 +58,13 @@ Flags:
   --workers int                Number of gVisor worker replicas (default: 1)
   --server-image string        ax-server image reference, tag or @sha256 %s
   --runner-volume-image string Runner volume image mounted into tasks, tag or @sha256 %s
+  --node-image string          Kind node image for a new cluster (default: $AX_NODE_IMAGE, else %s)
   -o, --output string          Output format of status; "json" also reports the container host
   -n, --namespace string       Kubernetes namespace for AX (default: "ax-system")`,
 		cluster.DefaultName,
 		formatImageFlagDefault(axdeploy.DefaultServerImage(), "AX_SERVER_IMAGE"),
 		formatImageFlagDefault(axdeploy.DefaultRunnerVolumeImage(), "AX_RUNNER_VOLUME_IMAGE"),
+		cluster.DefaultNodeImage,
 	)
 }
 
@@ -98,6 +100,7 @@ Flags:
 type imageFlags struct {
 	serverImage       string
 	runnerVolumeImage string
+	uniharnessImage   string
 }
 
 func (f *imageFlags) register(fs *flag.FlagSet) {
@@ -105,6 +108,7 @@ func (f *imageFlags) register(fs *flag.FlagSet) {
 	// and $AX_RUNNER_VOLUME_IMAGE before falling back to release defaults.
 	fs.StringVar(&f.serverImage, "server-image", "", "ax-server container image reference (repo:tag or repo@sha256:...)")
 	fs.StringVar(&f.runnerVolumeImage, "runner-volume-image", "", "runner volume image ax-server mounts into task containers (repo:tag or repo@sha256:...)")
+	fs.StringVar(&f.uniharnessImage, "uniharness-image", "", "optional uniharness image ax-server runs AgentService sessions in (repo:tag or repo@sha256:...)")
 }
 
 type localFlags struct {
@@ -112,8 +116,11 @@ type localFlags struct {
 	subcmd  string
 	name    string
 	workers int
-	output  string
-	help    bool
+	// nodeImage is the Kind node image of a new cluster, for a node image
+	// with the cluster's images preloaded (hack/build-local-node-image.sh).
+	nodeImage string
+	output    string
+	help      bool
 }
 
 func parseLocalArgs(args []string) (localFlags, error) {
@@ -132,6 +139,7 @@ func parseLocalArgs(args []string) (localFlags, error) {
 	fs.StringVar(&out.name, "name", cluster.DefaultName, "local cluster name")
 	fs.IntVar(&out.workers, "workers", 1, "worker replicas")
 	out.register(fs)
+	fs.StringVar(&out.nodeImage, "node-image", os.Getenv("AX_NODE_IMAGE"), "Kind node image for a new cluster")
 	fs.StringVar(&out.output, "o", "", "output format of status: json")
 	fs.StringVar(&out.output, "output", "", "output format of status: json")
 	fs.BoolVar(&out.help, "h", false, "help")
@@ -176,7 +184,7 @@ func runLocal(axNamespace string, args []string) error {
 		if err != nil {
 			return err
 		}
-		// The Substrate that Step 2 installs names the registry that serves the
+		// The Substrate that Step 3 installs names the registry that serves the
 		// images of localhost to the cluster.
 		localRegistry, err := installsubstrate.LocalRegistryEndpoint()
 		if err != nil {
@@ -185,13 +193,23 @@ func runLocal(axNamespace string, args []string) error {
 		// Step 1: Provision or resume the local Kind cluster and select its kubeconfig context.
 		info, err := provider.Up(ctx, cluster.UpOptions{
 			Name:          parsed.name,
+			NodeImage:     parsed.nodeImage,
 			Images:        []string{srvImg, runnerImg},
 			LocalRegistry: localRegistry,
 		})
 		if err != nil {
 			return err
 		}
-		// Step 2: Bootstrap Agent Substrate (PKI, mTLS Postgres, control plane, and gVisor workers).
+		// Step 2: Start ax-postgres before Substrate bootstrap so its PVC
+		// provisioning, image pull, and database initialization overlap with Substrate.
+		if err := axdeploy.StartPostgres(ctx, axdeploy.PostgresOptions{
+			KubeContext: info.KubeContext,
+			Namespace:   axNamespace,
+			Out:         os.Stdout,
+		}); err != nil {
+			return err
+		}
+		// Step 3: Bootstrap Agent Substrate (PKI, mTLS Postgres, control plane, and gVisor workers).
 		if err := installsubstrate.Bootstrap(ctx, installsubstrate.BootstrapOptions{
 			KubeContext:    info.KubeContext,
 			AXNamespace:    axNamespace,
@@ -200,12 +218,13 @@ func runLocal(axNamespace string, args []string) error {
 		}); err != nil {
 			return err
 		}
-		// Step 3: Resolve AX image digests, register Substrate caller permissions, and deploy AX.
+		// Step 4: Resolve AX image digests, register Substrate caller permissions, and deploy AX.
 		if err := axdeploy.Install(ctx, axdeploy.InstallOptions{
 			KubeContext:       info.KubeContext,
 			Namespace:         axNamespace,
 			ServerImage:       srvImg,
 			RunnerVolumeImage: runnerImg,
+			UniharnessImage:   parsed.uniharnessImage,
 			Out:               os.Stdout,
 		}); err != nil {
 			return err
@@ -301,6 +320,7 @@ func runInstall(kubeContext, axNamespace string, args []string) error {
 		Namespace:         axNamespace,
 		ServerImage:       parsed.serverImage,
 		RunnerVolumeImage: parsed.runnerVolumeImage,
+		UniharnessImage:   parsed.uniharnessImage,
 		Out:               os.Stdout,
 	})
 }

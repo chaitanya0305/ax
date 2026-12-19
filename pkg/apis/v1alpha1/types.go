@@ -16,15 +16,16 @@ package v1alpha1
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"go.yaml.in/yaml/v4"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -37,6 +38,16 @@ const (
 	DefaultAtespace        = "default"
 	DefaultSystemNamespace = "ax-system"
 )
+
+// SessionResources maps session limits onto the Task profile without mutating
+// the request. Session defaults match the coding agent in the quickstart.
+func (r *CreateSessionRequest) SessionResources() *ResourcesSpec {
+	limits := r.GetResources().GetLimits()
+	return &ResourcesSpec{Limits: &ResourceList{
+		Cpu:    cmp.Or(limits.GetCpu(), "2"),
+		Memory: cmp.Or(limits.GetMemory(), "4Gi"),
+	}}
+}
 
 // Condition types reported on Task status.
 const (
@@ -345,10 +356,10 @@ const EgressTrustBundlePath = "/run/ate/egress-trust-bundle/trust-bundle.pem"
 const RunnerMountPath = "/opt/ax"
 
 // The runner's endpoints on its probe port (80), where ax-server pushes work
-// after it resumes an actor that started from a shared ActorTemplate.
-// /readyz?check=workspace then reports the outcome: 503 while the work is
-// pending, 200 once the workspace is ready, and 500 with the reason when setup
-// failed.
+// after it resumes an actor that started from a shared ActorTemplate. Each push
+// blocks until the pushed work completes and replies 200 on success, 500 with
+// the reason on setup or start failure, 409 on conflict, and 400 on a
+// malformed body.
 const (
 	// RunnerSetupPath takes a Workspace as YAML and runs its spec.setup. It is
 	// how a temporary workspace setup actor is told what to prepare.

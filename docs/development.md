@@ -13,16 +13,29 @@ To install a prebuilt release binary without Go or a source checkout, follow the
 ```bash
 make build                 # bin/ax, bin/ax-server
 make install               # install the ax CLI into $(go env GOPATH)/bin
-make images                # build and push ax-server, ax-runner, and ax-runner-volume to $AX_IMAGE_REPO
+make images                # build and push ax-server and ax-runner-volume to $AX_IMAGE_REPO
 ```
 
 ### Using locally built images
 
-`make build-local-cluster` builds `ax` and the AX images from your checkout, pushes them to a `kind-registry` container on `localhost:5001`, starts the local Kind cluster with them, and prints the `AX_TASK_IMAGE` digest to use. Rerun it after a code change to roll out a new `ax-server`:
+`make build-local-cluster` builds `ax` and the AX images from your checkout, pushes them to a `kind-registry` container on `localhost:5001`, and starts the local Kind cluster with them. Rerun it after a code change to roll out a new `ax-server`:
 
 ```bash
 make build-local-cluster
 ```
+
+### Faster cold starts
+
+Most of a first `ax local start` goes to downloads: the Agent Substrate and Postgres images, and the gVisor releases. `make local-node-image` builds a Kind node image that already holds them, from the manifests of your checkout. `make build-local-cluster` then creates new clusters from it:
+
+```bash
+make local-node-image
+make build-local-cluster
+```
+
+To use it with `ax local start` directly, pass the image it prints as `--node-image` or in `$AX_NODE_IMAGE`.
+
+A node image applies when a cluster is created, so run `ax local delete` first to move an existing cluster onto it. `ax local start` warns when it is given a node image that the cluster does not run. Rebuild the image after a Substrate bump.
 
 To run the steps by hand against `kind-registry`:
 
@@ -42,13 +55,12 @@ export AX_IMAGE_REPO=<your-registry>   # e.g. gcr.io/my-project
 make images                            # prints the digest of each pushed image
 export AX_SERVER_IMAGE="$AX_IMAGE_REPO/ax-server@sha256:<digest>"
 export AX_RUNNER_VOLUME_IMAGE="$AX_IMAGE_REPO/ax-runner-volume@sha256:<digest>"
-export AX_TASK_IMAGE="$AX_IMAGE_REPO/ax-runner@sha256:<digest>"
 ./bin/ax install --server-image "$AX_SERVER_IMAGE" --runner-volume-image "$AX_RUNNER_VOLUME_IMAGE"
 ```
 
 ### Tour
 
-After starting a cluster with `make build-local-cluster` (or setting `AX_TASK_IMAGE` to a digest-pinned runner image), run [`./hack/tour.sh`](../hack/tour.sh) against the current context:
+After starting a cluster with `make build-local-cluster`, run [`./hack/tour.sh`](../hack/tour.sh) against the current context (override the default stock task image with `AX_TASK_IMAGE` if needed):
 
 ```bash
 ./hack/tour.sh
@@ -69,6 +81,8 @@ Smoke test of `ax local start` on a real Kind cluster, with images built into a 
 ```bash
 make test-local-install
 ```
+
+Changing the PostgreSQL schema means adding a migration. [schema-migrations.md](schema-migrations.md) has the rules and the Postgres test command.
 
 ## Contributing
 

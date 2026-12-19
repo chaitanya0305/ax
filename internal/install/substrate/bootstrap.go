@@ -33,7 +33,7 @@ import (
 	"github.com/google/ax/internal/install/executil"
 	"github.com/google/ax/pkg/apis/v1alpha1"
 	"go.ate.dev/substrate/pkg/postgressetup"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 //go:embed manifests/*
@@ -263,7 +263,7 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions) error {
 	}
 
 	// 6. Control plane bundle (pre-wired with ax-server bootstrap authz so zero
-	// extra restarts happen during Step 3 `ax install`), k8s-credential-provider,
+	// extra restarts happen during Step 4 `ax install`), k8s-credential-provider,
 	// and atenet-egress.
 	fmt.Fprintf(out, "==> Deploying Substrate control plane, router, and k8s-credential-provider...\n")
 	if err := ensureInitialCredProviderPolicy(ctx, k, axNS); err != nil {

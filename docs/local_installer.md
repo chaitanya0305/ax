@@ -12,6 +12,9 @@ ax version
 
 `install.sh` installs `ax` from release `AX_VERSION` into `~/.ax/bin`, verifying its SHA-256 digest, and prints the release's images. It never needs `sudo`. Without `AX_VERSION` it installs the latest stable release. To build and run AX from source instead, see [development.md](development.md).
 
+> [!NOTE]
+> On `v0.4.0`, use `ax apply` where this page says `ax create`.
+
 ## 2. Start a local cluster
 
 Requirements: a running rootful `docker` or `podman` whose host (or macOS VM) has Linux kernel 6.8+ and at least 4 GiB RAM (6 GiB recommended). On macOS, use OrbStack, Docker Desktop, or Colima:
@@ -37,10 +40,10 @@ Or use [AX Studio](https://github.com/agentexecutor/studio) to do this and creat
 
 ## 3. Run a task
 
-Set `AX_TASK_IMAGE` to the digest-pinned `ax-runner` image from the release notes (or any image of your own, pinned by digest):
+Set `AX_TASK_IMAGE` to any digest-pinned image (for example `alpine:3.21`):
 
 ```bash
-export AX_TASK_IMAGE="ghcr.io/google/ax/ax-runner@sha256:<digest>"
+export AX_TASK_IMAGE="alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab"
 cat <<EOF > /tmp/demo-task.yaml
 apiVersion: ax.io/v1alpha1
 kind: Task
@@ -54,7 +57,7 @@ spec:
   commands: ["sleep", "infinity"]
 EOF
 
-ax apply -f /tmp/demo-task.yaml   # created suspended
+ax create -f /tmp/demo-task.yaml   # created suspended
 ax resume task demo-task
 ax ssh demo-task -- sh -c 'echo hello > /workspace/hello.txt'
 ax suspend task demo-task         # checkpoints /workspace
@@ -71,10 +74,10 @@ The cluster needs Kubernetes 1.36+ (GKE 1.37+) with `ClusterTrustBundle` and `Po
 ```bash
 ax ctx <remote-context>
 ax install
-ax apply -f /tmp/demo-task.yaml   # the same manifest, unchanged
+ax create -f /tmp/demo-task.yaml   # the same manifest, unchanged
 ```
 
-To copy a running local task (with its Workspace and Gateway) instead of re-applying it:
+To copy a running local task (with its Workspace and Gateway) instead of creating it again:
 
 ```bash
 ax ctx ax-local

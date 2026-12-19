@@ -107,9 +107,9 @@ spec:
 `
 
 // TestE2E_WorkspaceCRUD verifies the Workspace lifecycle through the CLI:
-// `ax apply` creates the Workspace, returns unchanged on identical re-apply,
-// rejects spec mutations as immutable, surfaces the spec in `ax get` and
-// `ax describe`, and removes it via `ax delete`.
+// `ax create` creates the Workspace, rejects creating it again, rejects spec
+// mutations as immutable, surfaces the spec in `ax get` and `ax describe`, and
+// removes it via `ax delete`.
 func TestE2E_WorkspaceCRUD(t *testing.T) {
 	ns := defaultAtespace
 	name := uniqueName("ws-crud")
@@ -122,14 +122,19 @@ func TestE2E_WorkspaceCRUD(t *testing.T) {
 	}
 	ref := "workspace.ax.io/" + name
 
-	assertContains(t, "first apply", env.apply(t, ns, manifest("e2e-v1")), ref+" created")
-	assertContains(t, "identical re-apply", env.apply(t, ns, manifest("e2e-v1")), ref+" unchanged")
+	assertContains(t, "first create", env.create(t, ns, manifest("e2e-v1")), ref+" created")
 
-	out, err := env.runAX(ns, "apply", "-f", writeManifest(t, manifest("e2e-v2")))
+	out, err := env.runAX(ns, "create", "-f", writeManifest(t, manifest("e2e-v1")))
+	if err == nil {
+		t.Fatalf("expected creating an existing workspace to fail, got:\n%s", out)
+	}
+	assertContains(t, "identical create", out, "code = AlreadyExists")
+
+	out, err = env.runAX(ns, "create", "-f", writeManifest(t, manifest("e2e-v2")))
 	if err == nil {
 		t.Fatalf("expected modifying an existing workspace to fail as immutable, got:\n%s", out)
 	}
-	assertContains(t, "modified apply", out, "already exists and is immutable")
+	assertContains(t, "modified create", out, "already exists and is immutable")
 
 	assertContains(t, "'ax get workspaces'", env.mustRunAX(t, ns, "get", "workspaces"), name)
 	assertContains(t, "'ax get workspace'", env.mustRunAX(t, ns, "get", "workspace", name),
@@ -157,28 +162,28 @@ spec:
     key: api-key
 `
 
-// TestE2E_ModelCRUD verifies the same apply / get / describe / delete
+// TestE2E_ModelCRUD verifies the same create / get / describe / delete
 // lifecycle as TestE2E_WorkspaceCRUD for a Model.
 func TestE2E_ModelCRUD(t *testing.T) {
 	ns := defaultAtespace
 	name := uniqueName("model-crud")
 	env.deleteOnCleanup(t, ns, "model", name)
 
-	manifest := func(model string) string {
-		return renderYAML(t, modelCRUDManifest, map[string]string{"Name": name, "Atespace": ns, "Model": model})
+	manifest := renderYAML(t, modelCRUDManifest, map[string]string{"Name": name, "Atespace": ns, "Model": "gemini-2.5-pro"})
+
+	assertContains(t, "'ax create'", env.create(t, ns, manifest), "model.ax.io/"+name+" created")
+	out, err := env.runAX(ns, "create", "-f", writeManifest(t, manifest))
+	if err == nil {
+		t.Fatalf("expected creating an existing model to fail, got:\n%s", out)
 	}
-	ref := "model.ax.io/" + name
+	assertContains(t, "duplicate 'ax create'", out, "already exists")
 
-	assertContains(t, "first apply", env.apply(t, ns, manifest("gemini-2.5-pro")), ref+" created")
-	assertContains(t, "identical re-apply", env.apply(t, ns, manifest("gemini-2.5-pro")), ref+" unchanged")
-	assertContains(t, "modified apply", env.apply(t, ns, manifest("gemini-2.5-flash")), ref+" configured")
-
-	assertContains(t, "'ax get models'", env.mustRunAX(t, ns, "get", "models"), name, "gemini-2.5-flash")
-	assertContains(t, "'ax get model'", env.mustRunAX(t, ns, "get", "model", name), "gemini-2.5-flash")
+	assertContains(t, "'ax get models'", env.mustRunAX(t, ns, "get", "models"), name, "gemini-2.5-pro")
+	assertContains(t, "'ax get model'", env.mustRunAX(t, ns, "get", "model", name), "gemini-2.5-pro")
 	assertContains(t, "'ax describe model'", env.mustRunAX(t, ns, "describe", "model", name), "gemini-secret")
 
 	env.mustRunAX(t, ns, "delete", "model", name)
-	_, err := env.AXClient.GetModel(t.Context(), &v1alpha1.GetModelRequest{Name: name, Atespace: ns})
+	_, err = env.AXClient.GetModel(t.Context(), &v1alpha1.GetModelRequest{Name: name, Atespace: ns})
 	if status.Code(err) != codes.NotFound {
 		t.Fatalf("GetModel after delete: got %v, want NotFound", err)
 	}
@@ -212,28 +217,28 @@ spec:
       - {{.Host}}
 `
 
-// TestE2E_GatewayCRUD verifies the same apply / get / describe / delete
+// TestE2E_GatewayCRUD verifies the same create / get / describe / delete
 // lifecycle as TestE2E_WorkspaceCRUD for a Gateway.
 func TestE2E_GatewayCRUD(t *testing.T) {
 	ns := defaultAtespace
 	name := uniqueName("gw-crud")
 	env.deleteOnCleanup(t, ns, "gateway", name)
 
-	manifest := func(host string) string {
-		return renderYAML(t, gatewayCRUDManifest, map[string]string{"Name": name, "Atespace": ns, "Host": host})
-	}
-	ref := "gateway.ax.io/" + name
+	manifest := renderYAML(t, gatewayCRUDManifest, map[string]string{"Name": name, "Atespace": ns, "Host": "a.example.com"})
 
-	assertContains(t, "first apply", env.apply(t, ns, manifest("a.example.com")), ref+" created")
-	assertContains(t, "identical re-apply", env.apply(t, ns, manifest("a.example.com")), ref+" unchanged")
-	assertContains(t, "modified apply", env.apply(t, ns, manifest("b.example.com")), ref+" configured")
+	assertContains(t, "'ax create'", env.create(t, ns, manifest), "gateway.ax.io/"+name+" created")
+	out, err := env.runAX(ns, "create", "-f", writeManifest(t, manifest))
+	if err == nil {
+		t.Fatalf("expected creating an existing gateway to fail, got:\n%s", out)
+	}
+	assertContains(t, "duplicate 'ax create'", out, "already exists")
 
 	assertContains(t, "'ax get gateways'", env.mustRunAX(t, ns, "get", "gateways"), name)
-	assertContains(t, "'ax get gateway'", env.mustRunAX(t, ns, "get", "gateway", name), "b.example.com")
-	assertContains(t, "'ax describe gateway'", env.mustRunAX(t, ns, "describe", "gateway", name), "https: b.example.com")
+	assertContains(t, "'ax get gateway'", env.mustRunAX(t, ns, "get", "gateway", name), "a.example.com")
+	assertContains(t, "'ax describe gateway'", env.mustRunAX(t, ns, "describe", "gateway", name), "https: a.example.com")
 
 	env.mustRunAX(t, ns, "delete", "gateway", name)
-	_, err := env.AXClient.GetGateway(t.Context(), &v1alpha1.GetGatewayRequest{Name: name, Atespace: ns})
+	_, err = env.AXClient.GetGateway(t.Context(), &v1alpha1.GetGatewayRequest{Name: name, Atespace: ns})
 	if status.Code(err) != codes.NotFound {
 		t.Fatalf("GetGateway after delete: got %v, want NotFound", err)
 	}
@@ -256,14 +261,14 @@ func TestE2E_TaskLifecycleAndSubstrateSync(t *testing.T) {
 	manifest := taskManifest(t, ns, name, true)
 
 	// 1. A new task is created Suspended, backed by an Actor of the same name.
-	assertContains(t, "'ax apply'", env.apply(t, ns, manifest), "task.ax.io/"+name+" created")
+	assertContains(t, "'ax create'", env.create(t, ns, manifest), "task.ax.io/"+name+" created")
 	task := env.getTask(t, ns, name)
 	assertState(t, task, v1alpha1.TaskState_TASK_STATE_SUSPENDED)
 	if got := task.GetStatus().GetActor(); got != name {
 		t.Fatalf("task actor = %q, want %q", got, name)
 	}
 
-	// 2. Tasks are immutable: both CreateTask and `ax apply` reject a duplicate.
+	// 2. Tasks are immutable: both CreateTask and `ax create` reject a duplicate.
 	// The spec must pass validation so the server reaches the existence check.
 	_, err := env.AXClient.CreateTask(ctx, &v1alpha1.CreateTaskRequest{Task: &v1alpha1.Task{
 		Metadata: &v1alpha1.ObjectMeta{Name: name, Atespace: ns},
@@ -272,11 +277,11 @@ func TestE2E_TaskLifecycleAndSubstrateSync(t *testing.T) {
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("duplicate CreateTask: got %v, want FailedPrecondition", err)
 	}
-	out, err := env.runAX(ns, "apply", "-f", writeManifest(t, manifest))
+	out, err := env.runAX(ns, "create", "-f", writeManifest(t, manifest))
 	if err == nil {
-		t.Fatalf("expected re-applying an existing task to fail, got:\n%s", out)
+		t.Fatalf("expected creating an existing task to fail, got:\n%s", out)
 	}
-	assertContains(t, "duplicate 'ax apply'", out, "already exists and is immutable")
+	assertContains(t, "duplicate 'ax create'", out, "already exists and is immutable")
 
 	// 3. Substrate has a suspended Actor using a shared Profile ActorTemplate.
 	actor := env.getActor(t, ns, name, ateapipb.ActorState_ACTOR_STATE_SUSPENDED)
@@ -375,7 +380,7 @@ func TestE2E_MetadataServerAndGuestExec(t *testing.T) {
 	env.deleteOnCleanup(t, ns, "workspace", ws)
 	env.deleteOnCleanup(t, ns, "task", task)
 
-	env.apply(t, ns, renderYAML(t, metadataManifest, map[string]string{"Workspace": ws, "Task": task, "Atespace": ns}))
+	env.create(t, ns, renderYAML(t, metadataManifest, map[string]string{"Workspace": ws, "Task": task, "Atespace": ns}))
 	env.mustRunAX(t, ns, "resume", "task", task)
 
 	// 1. `ax ssh` sees spec.env, the metadata URL, and workspace files.
@@ -420,7 +425,7 @@ func TestE2E_MetadataServerAndGuestExec(t *testing.T) {
 	// 4. `ax ssh` is rejected for tasks without spec.debug.
 	noDebug := uniqueName("task-nodebug")
 	env.deleteOnCleanup(t, ns, "task", noDebug)
-	env.apply(t, ns, taskManifest(t, ns, noDebug, false))
+	env.create(t, ns, taskManifest(t, ns, noDebug, false))
 	env.mustRunAX(t, ns, "resume", "task", noDebug)
 	out, err = env.runAX(ns, "ssh", noDebug, "--", "echo", "should-fail")
 	if err == nil {
@@ -478,7 +483,7 @@ func TestE2E_WorkspaceSetup_FilesAndGit(t *testing.T) {
 	env.deleteOnCleanup(t, ns, "workspace", wsGit)
 	env.deleteOnCleanup(t, ns, "task", task)
 
-	env.apply(t, ns, renderYAML(t, workspaceSetupManifest, map[string]string{
+	env.create(t, ns, renderYAML(t, workspaceSetupManifest, map[string]string{
 		"GitWorkspace": wsGit, "Task": task, "Atespace": ns, "Repo": sampleRepo,
 	}))
 	env.mustRunAX(t, ns, "resume", "task", task)
@@ -542,7 +547,7 @@ func TestE2E_TaskSuspendAndResumePersistence(t *testing.T) {
 	env.deleteOnCleanup(t, ns, "workspace", ws)
 	env.deleteOnCleanup(t, ns, "task", task)
 
-	env.apply(t, ns, renderYAML(t, persistenceManifest, map[string]string{"Workspace": ws, "Task": task, "Atespace": ns}))
+	env.create(t, ns, renderYAML(t, persistenceManifest, map[string]string{"Workspace": ws, "Task": task, "Atespace": ns}))
 	env.mustRunAX(t, ns, "resume", "task", task)
 
 	// 1. Write to the durable /workspace volume and to the ephemeral rootfs.
@@ -576,7 +581,7 @@ func TestE2E_DescribeAndAtespaceIsolation(t *testing.T) {
 	task := uniqueName("task-describe")
 	env.deleteOnCleanup(t, ns, "task", task)
 
-	env.apply(t, ns, taskManifest(t, ns, task, true))
+	env.create(t, ns, taskManifest(t, ns, task, true))
 
 	// 1. The task is visible only in its own atespace.
 	if _, err := env.AXClient.GetTask(ctx, &v1alpha1.GetTaskRequest{Name: task, Atespace: defaultAtespace}); status.Code(err) != codes.NotFound {
@@ -660,7 +665,7 @@ spec:
 //   - ax-server is unreachable even though a rule names it.
 //   - A task without a Gateway reaches nothing.
 //   - A workspace set up through the Gateway reaches the echo server.
-//   - Editing the Gateway does not affect a task that already runs with it.
+//   - The task keeps its rules across a suspend and resume.
 func TestE2E_GatewayEgress(t *testing.T) {
 	ns := defaultAtespace
 	gw := uniqueName("gw-egress")
@@ -688,11 +693,11 @@ func TestE2E_GatewayEgress(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = env.kubectl("-n", env.AXSystemNamespace, "delete", "secret", secret, unlabeled, "--ignore-not-found")
 	})
-	env.apply(t, ns, renderYAML(t, gatewayEgressManifest, map[string]string{
+	env.create(t, ns, renderYAML(t, gatewayEgressManifest, map[string]string{
 		"Gateway": gw, "Task": bound, "Atespace": ns,
 		"Namespace": env.AXSystemNamespace, "Secret": secret, "UnlabeledSecret": unlabeled,
 	}))
-	env.apply(t, ns, taskManifest(t, ns, unbound, true))
+	env.create(t, ns, taskManifest(t, ns, unbound, true))
 	env.mustRunAX(t, ns, "resume", "task", bound)
 	env.mustRunAX(t, ns, "resume", "task", unbound)
 
@@ -759,18 +764,16 @@ func TestE2E_GatewayEgress(t *testing.T) {
 		t.Fatalf("GET %s from a task without a gateway = %q, want %q", echoURL, got, want)
 	}
 
-	// 6. A workspace is set up through the Gateway. `ax apply` fails unless
+	// 6. A workspace is set up through the Gateway. `ax create` fails unless
 	// its setup command reaches the echo server.
-	env.apply(t, ns, renderYAML(t, gatewayEgressWorkspaceManifest, map[string]string{
+	env.create(t, ns, renderYAML(t, gatewayEgressWorkspaceManifest, map[string]string{
 		"Workspace": ws, "Gateway": gw, "Atespace": ns, "URL": echoURL,
 	}))
 
-	// 7. Editing the Gateway does not affect the task, across a suspend and
-	// resume. The edited Gateway no longer allows the echo server.
-	env.apply(t, ns, renderYAML(t, gatewayCRUDManifest, map[string]string{"Name": gw, "Atespace": ns, "Host": noRuleHost}))
+	// 7. The task keeps its rules across a suspend and resume.
 	env.mustRunAX(t, ns, "suspend", "task", bound)
 	env.mustRunAX(t, ns, "resume", "task", bound)
-	assertContains(t, "request received after the gateway was edited", received(), "Bearer e2e-token")
+	assertContains(t, "request received after a suspend and resume", received(), "Bearer e2e-token")
 }
 
 const launcherDoneManifest = `apiVersion: ax.io/v1alpha1
@@ -813,7 +816,7 @@ spec:
 
 // TestE2E_LauncherDoneAcrossSuspendResume verifies that an auto-launched task
 // (spec.goal with no spec.commands) runs /usr/local/bin/ax-launcher as UID
-// 1000, records <wsPath>/.ax/launcher-done after the launcher exits 0 even
+// 1000, records <wsPath>/.ax/task-done after the launcher exits 0 even
 // though ax-runner runs without CAP_DAC_OVERRIDE, restores UID 1000 ownership
 // of .ax, and does not re-run the launcher when suspended and resumed.
 func TestE2E_LauncherDoneAcrossSuspendResume(t *testing.T) {
@@ -836,7 +839,7 @@ func TestE2E_LauncherDoneAcrossSuspendResume(t *testing.T) {
 				goal    = "summarize-the-repo"
 				session = "session-launcher-e2e"
 			)
-			env.apply(t, ns, renderYAML(t, launcherDoneManifest, map[string]string{
+			env.create(t, ns, renderYAML(t, launcherDoneManifest, map[string]string{
 				"Workspace":     ws,
 				"WorkspacePath": tc.wsPath,
 				"Repo":          tc.repo,
@@ -849,7 +852,7 @@ func TestE2E_LauncherDoneAcrossSuspendResume(t *testing.T) {
 
 			axDir := tc.wsPath + "/.ax"
 			outputFile := axDir + "/output"
-			doneFile := axDir + "/launcher-done"
+			doneFile := axDir + "/task-done"
 			runsFile := axDir + "/e2e-launcher-runs"
 
 			// 1. Wait for the launcher to run as UID 1000 and write $AX_OUTPUT_FILE.
@@ -869,7 +872,7 @@ func TestE2E_LauncherDoneAcrossSuspendResume(t *testing.T) {
 			}
 			assertContains(t, "launcher output", output, "uid=1000", "goal="+goal, "session="+session)
 
-			// 2. Wait for ax-runner to record <wsPath>/.ax/launcher-done after
+			// 2. Wait for ax-runner to record <wsPath>/.ax/task-done after
 			// the launcher exits 0, and hand .ax back to UID 1000.
 			if err := poll(15*time.Second, 250*time.Millisecond, func() error {
 				out, err := env.runAX(ns, "ssh", task, "--", "test", "-s", doneFile)
@@ -903,4 +906,183 @@ func TestE2E_LauncherDoneAcrossSuspendResume(t *testing.T) {
 			env.ssh(t, ns, task, "test -s "+doneFile)
 		})
 	}
+}
+
+const slowPushManifest = `apiVersion: ax.io/v1alpha1
+kind: Workspace
+metadata:
+  name: {{.Workspace}}
+  atespace: {{.Atespace}}
+spec:
+  profile:
+    image: {{taskImage}}
+  setup:
+    commands:
+    - 'echo run >> "$AX_WORKSPACE/setup-runs.txt"; if [ "$AX_WORKSPACE" = "/workspace/slow" ]; then sleep 15; fi; echo done > "$AX_WORKSPACE/ready.txt"'
+---
+apiVersion: ax.io/v1alpha1
+kind: Task
+metadata:
+  name: {{.Task}}
+  atespace: {{.Atespace}}
+spec:
+  profile:
+    image: {{taskImage}}
+  debug: true
+  workspace:
+    name: {{.Workspace}}
+    path: /workspace/slow
+`
+
+const failingSetupWorkspaceManifest = `apiVersion: ax.io/v1alpha1
+kind: Workspace
+metadata:
+  name: {{.Workspace}}
+  atespace: {{.Atespace}}
+spec:
+  profile:
+    image: {{taskImage}}
+  setup:
+    commands:
+    - 'echo e2e-setup-boom >&2; exit 7'
+`
+
+const badCommandTaskManifest = `apiVersion: ax.io/v1alpha1
+kind: Task
+metadata:
+  name: {{.Task}}
+  atespace: {{.Atespace}}
+spec:
+  profile:
+    image: {{taskImage}}
+  commands: ["ax-no-such-command"]
+`
+
+// TestE2E_TaskPushEdgeCases verifies edge cases of the synchronous runner push
+// protocol end-to-end through ax-server, atenet-router, and ax-runner:
+//   - A failing Workspace setup returns HTTP 500 directly from the setup push
+//     and marks the Workspace Failed with the runner's reason.
+//   - A Task whose command cannot be started fails ResumeTask directly with
+//     the runner's reason.
+//   - A ResumeTask that times out mid-setup disconnects cleanly while the
+//     runner finishes setup in the background; a second ResumeTask reconnects
+//     to the in-progress setup without re-running it, and a third returns the
+//     completed outcome immediately.
+func TestE2E_TaskPushEdgeCases(t *testing.T) {
+	ns := defaultAtespace
+
+	t.Run("setup failure", func(t *testing.T) {
+		ws := uniqueName("ws-fail")
+		env.deleteOnCleanup(t, ns, "workspace", ws)
+
+		manifest := renderYAML(t, failingSetupWorkspaceManifest, map[string]string{
+			"Workspace": ws, "Atespace": ns,
+		})
+		out, err := env.runAX(ns, "create", "-f", writeManifest(t, manifest))
+		if err == nil {
+			t.Fatalf("expected create of failing workspace to fail, got success:\n%s", out)
+		}
+		assertContains(t, "failed workspace create output", out, "e2e-setup-boom")
+
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		got, err := env.AXClient.GetWorkspace(ctx, &v1alpha1.GetWorkspaceRequest{Atespace: ns, Name: ws})
+		if err != nil {
+			t.Fatalf("GetWorkspace(%s): %v", ws, err)
+		}
+		if got.GetStatus().GetPhase() != v1alpha1.WorkspacePhaseFailed {
+			t.Fatalf("Workspace phase = %q, want %q", got.GetStatus().GetPhase(), v1alpha1.WorkspacePhaseFailed)
+		}
+	})
+
+	t.Run("command start failure", func(t *testing.T) {
+		task := uniqueName("task-bad-cmd")
+		env.deleteOnCleanup(t, ns, "task", task)
+
+		env.create(t, ns, renderYAML(t, badCommandTaskManifest, map[string]string{
+			"Task": task, "Atespace": ns,
+		}))
+
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		_, err := env.AXClient.ResumeTask(ctx, &v1alpha1.ResumeTaskRequest{Atespace: ns, Name: task})
+		if err == nil {
+			t.Fatalf("expected ResumeTask with nonexistent command to fail")
+		}
+		assertContains(t, "ResumeTask error", err.Error(), "ax-no-such-command")
+	})
+
+	t.Run("disconnect and reconnect to in-progress setup", func(t *testing.T) {
+		ws := uniqueName("ws-slow")
+		task := uniqueName("task-slow")
+		env.deleteOnCleanup(t, ns, "workspace", ws)
+		env.deleteOnCleanup(t, ns, "task", task)
+
+		env.create(t, ns, renderYAML(t, slowPushManifest, map[string]string{
+			"Workspace": ws, "Task": task, "Atespace": ns,
+		}))
+
+		// 1. Start the first ResumeTask in the background, wait until the setup
+		// command has actually started inside the runner (setup-runs.txt exists
+		// while sleep 15 is still running), then cancel the caller's context.
+		ctx1, cancel1 := context.WithCancel(context.Background())
+		defer cancel1()
+		resume1Err := make(chan error, 1)
+		go func() {
+			_, err := env.AXClient.ResumeTask(ctx1, &v1alpha1.ResumeTaskRequest{Atespace: ns, Name: task})
+			resume1Err <- err
+		}()
+
+		if err := poll(30*time.Second, 250*time.Millisecond, func() error {
+			select {
+			case rErr := <-resume1Err:
+				resume1Err <- rErr
+				t.Fatalf("first ResumeTask finished before setup-runs.txt was observed: %v", rErr)
+			default:
+			}
+			out, err := env.runAX(ns, "ssh", task, "--", "test", "-s", "/workspace/slow/setup-runs.txt")
+			if err != nil {
+				return fmt.Errorf("%w: %s", err, out)
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("setup command did not start in time: %v", err)
+		}
+
+		cancel1()
+		err := <-resume1Err
+		if err == nil {
+			t.Fatalf("expected first ResumeTask to fail after cancellation during slow setup")
+		}
+		if code := status.Code(err); code != codes.Canceled {
+			t.Fatalf("first ResumeTask error code = %v (%v), want Canceled", code, err)
+		}
+
+		// 2. Second ResumeTask reconnects to the in-progress setup and succeeds
+		// once it finishes.
+		ctx2, cancel2 := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel2()
+		resumed, err := env.AXClient.ResumeTask(ctx2, &v1alpha1.ResumeTaskRequest{Atespace: ns, Name: task})
+		if err != nil {
+			t.Fatalf("second ResumeTask failed: %v", err)
+		}
+		assertCondition(t, resumed, "WorkspaceReady", "True", v1alpha1.ReasonSetupComplete)
+
+		// 3. Third ResumeTask returns immediately with the cached outcome.
+		ctx3, cancel3 := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel3()
+		resumedAgain, err := env.AXClient.ResumeTask(ctx3, &v1alpha1.ResumeTaskRequest{Atespace: ns, Name: task})
+		if err != nil {
+			t.Fatalf("third ResumeTask failed: %v", err)
+		}
+		assertCondition(t, resumedAgain, "WorkspaceReady", "True", v1alpha1.ReasonSetupComplete)
+
+		// 4. Verify the setup ran exactly once and finished cleanly.
+		out := env.ssh(t, ns, task, "cat /workspace/slow/ready.txt && wc -l < /workspace/slow/setup-runs.txt")
+		assertContains(t, "slow setup verification", out, "done")
+		runs := strings.Count(env.ssh(t, ns, task, "cat /workspace/slow/setup-runs.txt"), "run")
+		if runs != 1 {
+			t.Fatalf("setup ran %d times across timeout/reconnect, want 1", runs)
+		}
+	})
 }

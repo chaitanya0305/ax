@@ -23,13 +23,14 @@ AX_IMAGE_REPO ?=
 IMAGE_TAG ?= latest
 IMAGE_ARCH ?= amd64
 AX_SERVER_IMAGE ?= $(AX_IMAGE_REPO)/ax-server:$(IMAGE_TAG)
-AX_RUNNER_IMAGE ?= $(AX_IMAGE_REPO)/ax-runner:$(IMAGE_TAG)
 # Image holding only the runner binary, mounted read-only into task containers;
 # see Dockerfile.runner-volume.
 AX_RUNNER_VOLUME_BUILD_IMAGE ?= $(AX_IMAGE_REPO)/ax-runner-volume:$(IMAGE_TAG)
 # Digest-pinned runner volume image that `make deploy` configures ax-server to
 # mount into task containers. `make images` prints the value to export.
 AX_RUNNER_VOLUME_IMAGE ?=
+AX_UNIHARNESS_BUILD_IMAGE ?= $(AX_IMAGE_REPO)/ax-uniharness:$(IMAGE_TAG)
+AX_UNIHARNESS_IMAGE ?=
 
 # Prefer podman, fall back to docker.
 CONTAINER_CLI ?= $(shell command -v podman 2>/dev/null || command -v docker 2>/dev/null)
@@ -38,7 +39,7 @@ BUF := go tool -modfile=hack/tools/buf/go.mod buf
 GOLANGCI_LINT := go tool -modfile=hack/tools/golangci-lint/go.mod golangci-lint
 VALIDATION_GEN := go tool -modfile=hack/tools/code-generator/go.mod validation-gen
 
-.PHONY: build install images push-runner-volume check-image-repo generate deploy deploy-server deploy-postgres apply-example verify test test-e2e test-local-install build-local-cluster e2e-setup e2e-run e2e-cleanup clean
+.PHONY: build install images push-runner-volume push-uniharness check-image-repo generate deploy deploy-server deploy-postgres create-example verify test test-e2e test-local-install build-local-cluster e2e-setup e2e-run e2e-cleanup clean
 
 ## --------------------------------------
 ## Build Targets
@@ -73,22 +74,15 @@ images: check-image-repo
 	GOOS=linux GOARCH=$(IMAGE_ARCH) CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/linux_$(IMAGE_ARCH)/ax-runner ./cmd/ax-runner
 	@echo "==> Building $(AX_SERVER_IMAGE) using $(CONTAINER_CLI)..."
 	$(CONTAINER_CLI) build --platform linux/$(IMAGE_ARCH) --build-arg TARGETARCH=$(IMAGE_ARCH) -t $(AX_SERVER_IMAGE) -f Dockerfile.server .
-	@echo "==> Building $(AX_RUNNER_IMAGE) using $(CONTAINER_CLI)..."
-	$(CONTAINER_CLI) build --platform linux/$(IMAGE_ARCH) --build-arg TARGETARCH=$(IMAGE_ARCH) -t $(AX_RUNNER_IMAGE) -f Dockerfile.runner .
 	@echo "==> Building $(AX_RUNNER_VOLUME_BUILD_IMAGE) using $(CONTAINER_CLI)..."
 	$(CONTAINER_CLI) build --platform linux/$(IMAGE_ARCH) --build-arg TARGETARCH=$(IMAGE_ARCH) -t $(AX_RUNNER_VOLUME_BUILD_IMAGE) -f Dockerfile.runner-volume .
 	$(call push_image,$(AX_SERVER_IMAGE),ax-server)
-	$(call push_image,$(AX_RUNNER_IMAGE),ax-runner)
 	$(call push_image,$(AX_RUNNER_VOLUME_BUILD_IMAGE),ax-runner-volume)
 	@echo ""
 	@echo "==> Pushed images. To deploy exactly these builds, run:"
 	@echo ""
 	@echo "    export AX_SERVER_IMAGE=$(AX_SERVER_IMAGE)@$$(cat bin/ax-server.digest)"
 	@echo "    export AX_RUNNER_VOLUME_IMAGE=$(AX_RUNNER_VOLUME_BUILD_IMAGE)@$$(cat bin/ax-runner-volume.digest)"
-	@echo ""
-	@echo "==> The ax-runner image, for a task's spec.profile.image:"
-	@echo ""
-	@echo "    $(AX_RUNNER_IMAGE)@$$(cat bin/ax-runner.digest)"
 	@echo ""
 
 # Build and push only the runner volume image (see Dockerfile.runner-volume)
@@ -102,6 +96,18 @@ push-runner-volume: check-image-repo
 	$(CONTAINER_CLI) build --platform linux/$(IMAGE_ARCH) --build-arg TARGETARCH=$(IMAGE_ARCH) -t $(AX_RUNNER_VOLUME_BUILD_IMAGE) -f Dockerfile.runner-volume .
 	$(call push_image,$(AX_RUNNER_VOLUME_BUILD_IMAGE),ax-runner-volume)
 	@echo "==> Pushed digest: $(AX_RUNNER_VOLUME_BUILD_IMAGE)@$$(cat bin/ax-runner-volume.digest)"
+
+# Build and push the uniharness image (see Dockerfile.uniharness)
+# and print the digest to pin.
+push-uniharness: check-image-repo
+	@if [ -z "$(CONTAINER_CLI)" ]; then \
+		echo "error: neither podman nor docker found in PATH (or set CONTAINER_CLI)"; exit 1; \
+	fi
+	@mkdir -p bin/linux_$(IMAGE_ARCH)
+	GOOS=linux GOARCH=$(IMAGE_ARCH) CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/linux_$(IMAGE_ARCH)/ax-server ./cmd/ax-server
+	$(CONTAINER_CLI) build --platform linux/$(IMAGE_ARCH) --build-arg TARGETARCH=$(IMAGE_ARCH) -t $(AX_UNIHARNESS_BUILD_IMAGE) -f Dockerfile.uniharness .
+	$(call push_image,$(AX_UNIHARNESS_BUILD_IMAGE),ax-uniharness)
+	@echo "==> Pushed digest: $(AX_UNIHARNESS_BUILD_IMAGE)@$$(cat bin/ax-uniharness.digest)"
 
 # push_image pushes image $(1) and writes its manifest digest to bin/$(2).digest.
 # podman reports the exact pushed digest via --digestfile; docker records it in
@@ -146,12 +152,13 @@ deploy-server: check-image-repo
 	@echo "==> Deploying ax-server ($(AX_SERVER_IMAGE))..."
 	sed -e 's|$${AX_SERVER_IMAGE}|$(AX_SERVER_IMAGE)|g' \
 		-e 's|$${AX_RUNNER_VOLUME_IMAGE}|$(AX_RUNNER_VOLUME_IMAGE)|g' \
+		-e 's|$${AX_UNIHARNESS_IMAGE}|$(AX_UNIHARNESS_IMAGE)|g' \
 		deploy/ax-server.yaml | kubectl apply -f -
 
-# Apply example task and resources
-apply-example:
-	@echo "==> Applying example task and resources using bin/ax..."
-	./bin/ax apply -f examples/simple.yaml
+# Create example task and resources
+create-example:
+	@echo "==> Creating example task and resources using bin/ax..."
+	./bin/ax create -f examples/simple.yaml
 
 ## --------------------------------------
 ## API Targets
@@ -186,6 +193,7 @@ verify: generate
 	go mod tidy
 	go fmt ./...
 	$(GOLANGCI_LINT) run ./...
+	./hack/verify-migrations.sh
 
 test:
 	@echo "==> Running tests..."
@@ -221,6 +229,13 @@ test-local-install:
 # AX_LOCAL_CLUSTER to use another cluster than ax-local.
 build-local-cluster:
 	CONTAINER_CLI=$(CONTAINER_CLI) ./hack/build-local-cluster.sh
+
+# Build a Kind node image that already holds the images and gVisor releases a
+# new local cluster downloads. Use it with AX_NODE_IMAGE or
+# `ax local start --node-image`.
+.PHONY: local-node-image
+local-node-image:
+	CONTAINER_CLI=$(CONTAINER_CLI) ./hack/build-local-node-image.sh
 
 clean:
 	@echo "==> Cleaning build artifacts..."

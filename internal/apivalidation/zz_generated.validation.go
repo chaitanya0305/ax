@@ -103,15 +103,15 @@ func Validate_AnswerPermissionRequest(
 	return errs
 }
 
-// Validate_CancelRequest validates an instance of CancelRequest according
+// Validate_CancelSessionRequest validates an instance of CancelSessionRequest according
 // to declarative validation rules in the API schema.
-func Validate_CancelRequest(
+func Validate_CancelSessionRequest(
 	ctx context.Context, op operation.Operation, fldPath *field.Path,
-	obj, oldObj *v1alpha1.CancelRequest) (errs field.ErrorList) {
+	obj, oldObj *v1alpha1.CancelSessionRequest) (errs field.ErrorList) {
 
-	// field v1alpha1.CancelRequest.Atespace has no validation
+	// field v1alpha1.CancelSessionRequest.Atespace has no validation
 
-	{ // field v1alpha1.CancelRequest.SessionId
+	{ // field v1alpha1.CancelSessionRequest.SessionId
 		fn := func(
 			fldPath *field.Path,
 			obj, oldObj *string,
@@ -134,7 +134,7 @@ func Validate_CancelRequest(
 			return
 		}
 		oldVal := safe.Field(oldObj,
-			func(oldObj *v1alpha1.CancelRequest) *string {
+			func(oldObj *v1alpha1.CancelSessionRequest) *string {
 				return &oldObj.SessionId
 			})
 		errs = append(errs, fn(fldPath.Child("session_id"), &obj.SessionId, oldVal, oldObj != nil)...)
@@ -218,6 +218,150 @@ func Validate_CreateGatewayRequest(
 				return oldObj.Gateway
 			})
 		errs = append(errs, fn(fldPath.Child("gateway"), obj.Gateway, oldVal, oldObj != nil)...)
+	}
+
+	return errs
+}
+
+// Validate_CreateModelRequest validates an instance of CreateModelRequest according
+// to declarative validation rules in the API schema.
+func Validate_CreateModelRequest(
+	ctx context.Context, op operation.Operation, fldPath *field.Path,
+	obj, oldObj *v1alpha1.CreateModelRequest) (errs field.ErrorList) {
+
+	{ // field v1alpha1.CreateModelRequest.Model
+		fn := func(
+			fldPath *field.Path,
+			obj, oldObj *v1alpha1.Model,
+			oldValueCorrelated bool) (errs field.ErrorList) {
+			// don't revalidate unchanged data
+			if oldValueCorrelated && op.Type == operation.Update {
+				if axDeepEqual(obj, oldObj) {
+					return nil
+				}
+			}
+			// call field-attached validations
+			earlyReturn := false
+			if e := validate.RequiredPointer(ctx, op, fldPath, obj, oldObj).MarkShortCircuit(); len(e) != 0 {
+				errs = append(errs, e...)
+				earlyReturn = true
+			}
+			if earlyReturn {
+				return // do not proceed
+			}
+			// call the type's validation function
+			errs = append(errs, Validate_Model(ctx, op, fldPath, obj, oldObj)...)
+			return
+		}
+		oldVal := safe.Field(oldObj,
+			func(oldObj *v1alpha1.CreateModelRequest) *v1alpha1.Model {
+				return oldObj.Model
+			})
+		errs = append(errs, fn(fldPath.Child("model"), obj.Model, oldVal, oldObj != nil)...)
+	}
+
+	return errs
+}
+
+// Validate_CreateSessionRequest validates an instance of CreateSessionRequest according
+// to declarative validation rules in the API schema.
+func Validate_CreateSessionRequest(
+	ctx context.Context, op operation.Operation, fldPath *field.Path,
+	obj, oldObj *v1alpha1.CreateSessionRequest) (errs field.ErrorList) {
+
+	// field v1alpha1.CreateSessionRequest.Atespace has no validation
+	// field v1alpha1.CreateSessionRequest.Agent has no validation
+	// field v1alpha1.CreateSessionRequest.SessionId has no validation
+
+	{ // field v1alpha1.CreateSessionRequest.Gateway
+		fn := func(
+			fldPath *field.Path,
+			obj, oldObj *v1alpha1.GatewayRef,
+			oldValueCorrelated bool) (errs field.ErrorList) {
+			// don't revalidate unchanged data
+			if oldValueCorrelated && op.Type == operation.Update {
+				if axDeepEqual(obj, oldObj) {
+					return nil
+				}
+			}
+			// call field-attached validations
+			earlyReturn := false
+			if e := validate.OptionalPointer(ctx, op, fldPath, obj, oldObj).MarkShortCircuit(); len(e) != 0 {
+				earlyReturn = true
+			}
+			if earlyReturn {
+				return // do not proceed
+			}
+			// call the type's validation function
+			errs = append(errs, Validate_GatewayRef(ctx, op, fldPath, obj, oldObj)...)
+			return
+		}
+		oldVal := safe.Field(oldObj,
+			func(oldObj *v1alpha1.CreateSessionRequest) *v1alpha1.GatewayRef {
+				return oldObj.Gateway
+			})
+		errs = append(errs, fn(fldPath.Child("gateway"), obj.Gateway, oldVal, oldObj != nil)...)
+	}
+
+	{ // field v1alpha1.CreateSessionRequest.Model
+		fn := func(
+			fldPath *field.Path,
+			obj, oldObj *string,
+			oldValueCorrelated bool) (errs field.ErrorList) {
+			// don't revalidate unchanged data
+			if oldValueCorrelated && op.Type == operation.Update {
+				if obj == oldObj || (obj != nil && oldObj != nil && *obj == *oldObj) {
+					return nil
+				}
+			}
+			// call field-attached validations
+			earlyReturn := false
+			if e := validate.OptionalValue(ctx, op, fldPath, obj, oldObj).MarkShortCircuit(); len(e) != 0 {
+				earlyReturn = true
+			}
+			if earlyReturn {
+				return // do not proceed
+			}
+			if e := validate.MaxLength(ctx, op, fldPath, obj, oldObj, 128); len(e) != 0 {
+				errs = append(errs, e...)
+			}
+			return
+		}
+		oldVal := safe.Field(oldObj,
+			func(oldObj *v1alpha1.CreateSessionRequest) *string {
+				return &oldObj.Model
+			})
+		errs = append(errs, fn(fldPath.Child("model"), &obj.Model, oldVal, oldObj != nil)...)
+	}
+
+	{ // field v1alpha1.CreateSessionRequest.Resources
+		fn := func(
+			fldPath *field.Path,
+			obj, oldObj *v1alpha1.ResourcesSpec,
+			oldValueCorrelated bool) (errs field.ErrorList) {
+			// don't revalidate unchanged data
+			if oldValueCorrelated && op.Type == operation.Update {
+				if axDeepEqual(obj, oldObj) {
+					return nil
+				}
+			}
+			// call field-attached validations
+			earlyReturn := false
+			if e := validate.OptionalPointer(ctx, op, fldPath, obj, oldObj).MarkShortCircuit(); len(e) != 0 {
+				earlyReturn = true
+			}
+			if earlyReturn {
+				return // do not proceed
+			}
+			// call the type's validation function
+			errs = append(errs, Validate_ResourcesSpec(ctx, op, fldPath, obj, oldObj)...)
+			return
+		}
+		oldVal := safe.Field(oldObj,
+			func(oldObj *v1alpha1.CreateSessionRequest) *v1alpha1.ResourcesSpec {
+				return oldObj.Resources
+			})
+		errs = append(errs, fn(fldPath.Child("resources"), obj.Resources, oldVal, oldObj != nil)...)
 	}
 
 	return errs
@@ -1379,15 +1523,15 @@ func Validate_ResourcesSpec(
 	return errs
 }
 
-// Validate_SendRequest validates an instance of SendRequest according
+// Validate_SendEventsRequest validates an instance of SendEventsRequest according
 // to declarative validation rules in the API schema.
-func Validate_SendRequest(
+func Validate_SendEventsRequest(
 	ctx context.Context, op operation.Operation, fldPath *field.Path,
-	obj, oldObj *v1alpha1.SendRequest) (errs field.ErrorList) {
+	obj, oldObj *v1alpha1.SendEventsRequest) (errs field.ErrorList) {
 
-	// field v1alpha1.SendRequest.Atespace has no validation
+	// field v1alpha1.SendEventsRequest.Atespace has no validation
 
-	{ // field v1alpha1.SendRequest.SessionId
+	{ // field v1alpha1.SendEventsRequest.SessionId
 		fn := func(
 			fldPath *field.Path,
 			obj, oldObj *string,
@@ -1410,42 +1554,14 @@ func Validate_SendRequest(
 			return
 		}
 		oldVal := safe.Field(oldObj,
-			func(oldObj *v1alpha1.SendRequest) *string {
+			func(oldObj *v1alpha1.SendEventsRequest) *string {
 				return &oldObj.SessionId
 			})
 		errs = append(errs, fn(fldPath.Child("session_id"), &obj.SessionId, oldVal, oldObj != nil)...)
 	}
 
-	{ // field v1alpha1.SendRequest.Input
-		fn := func(
-			fldPath *field.Path,
-			obj, oldObj *v1alpha1.InputEvent,
-			oldValueCorrelated bool) (errs field.ErrorList) {
-			// don't revalidate unchanged data
-			if oldValueCorrelated && op.Type == operation.Update {
-				if axDeepEqual(obj, oldObj) {
-					return nil
-				}
-			}
-			// call field-attached validations
-			earlyReturn := false
-			if e := validate.RequiredPointer(ctx, op, fldPath, obj, oldObj).MarkShortCircuit(); len(e) != 0 {
-				errs = append(errs, e...)
-				earlyReturn = true
-			}
-			if earlyReturn {
-				return // do not proceed
-			}
-			return
-		}
-		oldVal := safe.Field(oldObj,
-			func(oldObj *v1alpha1.SendRequest) *v1alpha1.InputEvent {
-				return oldObj.Input
-			})
-		errs = append(errs, fn(fldPath.Child("input"), obj.Input, oldVal, oldObj != nil)...)
-	}
-
-	// field v1alpha1.SendRequest.PermissionMode has no validation
+	// field v1alpha1.SendEventsRequest.PermissionMode has no validation
+	// field v1alpha1.SendEventsRequest.Event has no validation
 	return errs
 }
 
@@ -1817,86 +1933,6 @@ func Validate_TaskStatus(
 	// field v1alpha1.TaskStatus.Conditions has no validation
 	// field v1alpha1.TaskStatus.State has no validation
 	// field v1alpha1.TaskStatus.ResolvedArgv has no validation
-	return errs
-}
-
-// Validate_UpdateGatewayRequest validates an instance of UpdateGatewayRequest according
-// to declarative validation rules in the API schema.
-func Validate_UpdateGatewayRequest(
-	ctx context.Context, op operation.Operation, fldPath *field.Path,
-	obj, oldObj *v1alpha1.UpdateGatewayRequest) (errs field.ErrorList) {
-
-	{ // field v1alpha1.UpdateGatewayRequest.Gateway
-		fn := func(
-			fldPath *field.Path,
-			obj, oldObj *v1alpha1.Gateway,
-			oldValueCorrelated bool) (errs field.ErrorList) {
-			// don't revalidate unchanged data
-			if oldValueCorrelated && op.Type == operation.Update {
-				if axDeepEqual(obj, oldObj) {
-					return nil
-				}
-			}
-			// call field-attached validations
-			earlyReturn := false
-			if e := validate.RequiredPointer(ctx, op, fldPath, obj, oldObj).MarkShortCircuit(); len(e) != 0 {
-				errs = append(errs, e...)
-				earlyReturn = true
-			}
-			if earlyReturn {
-				return // do not proceed
-			}
-			// call the type's validation function
-			errs = append(errs, Validate_Gateway(ctx, op, fldPath, obj, oldObj)...)
-			return
-		}
-		oldVal := safe.Field(oldObj,
-			func(oldObj *v1alpha1.UpdateGatewayRequest) *v1alpha1.Gateway {
-				return oldObj.Gateway
-			})
-		errs = append(errs, fn(fldPath.Child("gateway"), obj.Gateway, oldVal, oldObj != nil)...)
-	}
-
-	return errs
-}
-
-// Validate_UpdateModelRequest validates an instance of UpdateModelRequest according
-// to declarative validation rules in the API schema.
-func Validate_UpdateModelRequest(
-	ctx context.Context, op operation.Operation, fldPath *field.Path,
-	obj, oldObj *v1alpha1.UpdateModelRequest) (errs field.ErrorList) {
-
-	{ // field v1alpha1.UpdateModelRequest.Model
-		fn := func(
-			fldPath *field.Path,
-			obj, oldObj *v1alpha1.Model,
-			oldValueCorrelated bool) (errs field.ErrorList) {
-			// don't revalidate unchanged data
-			if oldValueCorrelated && op.Type == operation.Update {
-				if axDeepEqual(obj, oldObj) {
-					return nil
-				}
-			}
-			// call field-attached validations
-			earlyReturn := false
-			if e := validate.RequiredPointer(ctx, op, fldPath, obj, oldObj).MarkShortCircuit(); len(e) != 0 {
-				errs = append(errs, e...)
-				earlyReturn = true
-			}
-			if earlyReturn {
-				return // do not proceed
-			}
-			// call the type's validation function
-			errs = append(errs, Validate_Model(ctx, op, fldPath, obj, oldObj)...)
-			return
-		}
-		oldVal := safe.Field(oldObj,
-			func(oldObj *v1alpha1.UpdateModelRequest) *v1alpha1.Model {
-				return oldObj.Model
-			})
-		errs = append(errs, fn(fldPath.Child("model"), obj.Model, oldVal, oldObj != nil)...)
-	}
-
 	return errs
 }
 
